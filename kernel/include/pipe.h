@@ -27,5 +27,6 @@ int64_t pipe_read(pipe_t *pipe, uint8_t *out, uint64_t len);
 int64_t pipe_read_nb(pipe_t *p, uint8_t *out, uint64_t len);
 void pipe_close_read(pipe_t *pipe);
 void pipe_close_write(pipe_t *pipe);
+uint64_t pipe_flush(pipe_t *p);
 
 #endif // PIPE_H

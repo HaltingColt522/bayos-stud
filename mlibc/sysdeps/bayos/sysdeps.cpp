@@ -29,6 +29,11 @@
 #define SYS_FDFLAGS			11
 #define SYS_FB_INFO			12
 #define SYS_FB_BLIT			13
+#define SYS_KB_SET_RAW		14
+#define SYS_OPEN			15
+#define SYS_SEEK			16
+#define SYS_CLOSE			17
+#define SYS_GET_MS			18
 
 #define PS_CMD_MAX	32
 
@@ -49,6 +54,50 @@ typedef struct {
 } fb_info_t;
 
 namespace mlibc {
+	int sys_mkdir(const char *path, mode_t mode) {
+		(void)path;
+		(void)mode;
+		return EROFS;
+	}
+	uint64_t sys_get_ms(void) {
+		auto result = syscall(SYS_GET_MS);
+		return result;
+	}
+	int sys_close(int fd) {
+		auto result = syscall(SYS_CLOSE, fd);
+		if (result != 0) {
+			return (int)result;
+		}
+
+		return 0;
+	}
+	int sys_seek(int fd, off_t off, int whence, off_t *out) {
+		auto result = syscall(SYS_SEEK, fd, off, whence, out);
+		if (result != 0) {
+			return result;
+		}
+
+		return 0;
+	}
+
+	int sys_open(const char *path, int flags, mode_t mode, int *fd) {
+		(void)mode;
+		uint64_t out = 0;
+		auto result = syscall(SYS_OPEN, path, (uint64_t)flags, &out);
+		if (result != 0) { return (int)result; }
+		*fd = (int)out;
+		return 0;
+	}
+
+	int sys_kb_set_raw(uint64_t raw) {
+		auto result = syscall(SYS_KB_SET_RAW, raw);
+		if (result != 0) {
+			return result;
+		}
+
+		return 0;
+	}
+
 	int sys_fb_info(fb_info_t *i) {
 		auto result = syscall(SYS_FB_INFO, i);
 		if (result != 0) {
@@ -155,19 +204,9 @@ namespace mlibc {
         syscall(SYS_EXIT, status);
     }
 
-    int sys_close(int) {
-        STUB();
-    }
-
-    int sys_open(char const*, int, unsigned int, int*) {
-        STUB();
-    }
-
     int sys_clock_get(int, long*, long*) {
         STUB();
     }
-
-    int sys_seek(int, long, int, long*) { return ESPIPE; }
 
     int sys_futex_wait(int*, int, timespec const*) { STUB(); }
 
@@ -254,4 +293,12 @@ extern "C" int fb_info(fb_info_t *i) {
 
 extern "C" int fb_blit(uint32_t *out, uint64_t x, uint64_t y, uint64_t w, uint64_t h) {
 	return mlibc::sys_fb_blit(out, x, y, w, h);
+}
+
+extern "C" int kb_set_raw(uint64_t raw) {
+	return mlibc::sys_kb_set_raw(raw);
+}
+
+extern "C" uint64_t ticks_ms(void) {
+	return mlibc::sys_get_ms();
 }

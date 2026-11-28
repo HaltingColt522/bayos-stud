@@ -3,6 +3,10 @@
 #include <stdint.h>
 #include <memory.h>
 #include <string.h>
+#include <file_desc.h>
+#include <errno.h>
+#include <kheap.h>
+#include <printk.h>
 
 // NOTE: this assumes the module loaded by limine
 // is a tar archive and there is only one archive loaded
@@ -17,6 +21,29 @@ volatile struct limine_module_request module_request = {
 	.id = LIMINE_MODULE_REQUEST_ID,
 	.revision = 0,
 };
+
+file_t *alloc_file(file_ops_t *ops, void *priv) {
+	file_t *f = kmalloc(sizeof(*f));
+	if (!f) { return NULL; }
+	memset(f, 0, sizeof(*f));
+	f->ops = ops;
+	f->priv = priv;
+	f->refs = 1;
+	return f;
+}
+
+void free_file(file_t *f) {
+	if (!f) { return; }
+	if (f->ops && f->ops->close) { f->ops->close(f); }
+	kfree(f);
+}
+
+void normalize_path(char *dst, const char *src) {
+	while (src[0] == '.' && src[1] == '/') { src += 2; }
+	while (src[0] == '/') { src++; }
+	dst[0] = '/';
+	strcpy(dst + 1, src);
+}
 
 static int oct2bin(uint8_t *str, int size) {
 	int n = 0;
@@ -88,3 +115,50 @@ int initramfs_list_dir(const char *dir, char *buf, size_t buflen) {
 	}
 	return needed;
 }
+
+static int64_t initramfs_read(file_t *f, uint8_t *buf, uint64_t len) {
+	initramfs_file_t *d = (initramfs_file_t *)f->priv;
+
+	if (d->pos >= d->size) { return 0; }
+	uint64_t n = d->size - d->pos;
+	if (n > len) { n = len; }
+	memcpy(buf, d->data + d->pos, n);
+	d->pos += n;
+	return (int64_t)n;
+}
+
+static int64_t initramfs_seek(file_t *f, int64_t off, int64_t whence) {
+	initramfs_file_t *d = f->priv;
+	int64_t base;
+
+	switch (whence) {
+	case 0:
+		base = 0;
+		break;
+	case 1:
+		base = (int64_t)d->pos;
+		break;
+	case 2:
+		base = (int64_t)d->size;
+		break;
+	default:
+		return -EINVAL;
+	}
+
+	int64_t np = base + off;
+	if (np < 0) { return -EINVAL; }
+	d->pos = (uint64_t)np;
+	return np;
+}
+
+static void initramfs_close(file_t *f) {
+	kfree(f->priv);
+}
+
+const file_ops_t initramfs_ops = {
+	.read = initramfs_read,
+	.read_nb = initramfs_read,
+	.write = NULL,
+	.seek = initramfs_seek,
+	.close = initramfs_close,
+};

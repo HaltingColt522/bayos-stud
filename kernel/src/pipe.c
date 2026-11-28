@@ -158,6 +158,21 @@ int64_t pipe_read_nb(pipe_t *p, uint8_t *out, uint64_t len) {
 	return (int64_t)i;
 }
 
+uint64_t pipe_flush(pipe_t *p) {
+	uint8_t discard[64];
+	uint64_t total = 0;
+	int64_t n;
+
+	do {
+		n = pipe_read_nb(p, discard, sizeof(discard));
+		if (n > 0) {
+			total += (uint64_t)n;
+		}
+	} while (n > 0);
+
+	return total;
+}
+
 void pipe_close_read(pipe_t *p) {
 	if (!p) {
 		return;

@@ -16,6 +16,8 @@
 #include <elf.h>
 #include <fcntl.h>
 #include <framebuffer.h>
+#include <pipe.h>
+#include <keyboard.h>
 
 extern void _syscall_handler;
 
@@ -73,6 +75,14 @@ static void anon_list_free(anon_block_t *head) {
 	}
 }
 
+void file_put(file_t *f) {
+	/* is we have multi cores at some day, we will need this, so the -- will be handled
+	 * correctly */
+	if (__atomic_sub_fetch(&f->refs, 1, __ATOMIC_ACQ_REL) == 0) {
+		free_file(f);
+	}
+}
+
 static uint64_t write_syscall(uint64_t fd, const uint8_t *buf, size_t len, size_t *out);
 static uint64_t read_syscall(uint64_t fd, uint8_t *buf, size_t len, size_t *out);
 static uint64_t anon_allocate_syscall(size_t size, uint64_t *dk);
@@ -88,6 +98,11 @@ static uint64_t sleep_syscall(uint64_t ms);
 static uint64_t fdflags_syscall(uint64_t fd, uint64_t cmd, uint64_t val, uint64_t *out);
 static uint64_t fb_info_syscall(fb_info_t *out);
 static uint64_t fb_blit_syscall(const uint32_t *buf, uint64_t x, uint64_t y, uint64_t w, uint64_t h);
+static uint64_t kb_set_raw_syscall(uint64_t raw);
+static uint64_t open_syscall(const char *upath, uint64_t flags, uint64_t *out_fd);
+static uint64_t seek_syscall(uint64_t fd, int64_t off, uint64_t whence, int64_t *out);
+static uint64_t close_syscall(uint64_t fd);
+static uint64_t get_ticks_sysclal(void);
 
 uint64_t syscall_handler(uint64_t index, uint64_t arg0, uint64_t arg1, uint64_t arg2, uint64_t arg3, uint64_t arg4, uint64_t arg5) {
 	switch (index) {
@@ -120,10 +135,108 @@ uint64_t syscall_handler(uint64_t index, uint64_t arg0, uint64_t arg1, uint64_t 
 		return fb_info_syscall((fb_info_t *)arg0);
 	case 13:
 		return fb_blit_syscall((uint32_t *)arg0, arg1, arg2, arg3, arg4);
+	case 14:
+		return kb_set_raw_syscall(arg0);
+	case 15:
+		return open_syscall((const char *)arg0, arg1, (uint64_t *)arg2);
+	case 16:
+		return seek_syscall(arg0, (int64_t)arg1, arg2, (int64_t *)arg3);
+	case 17:
+		return close_syscall(arg0);
+	case 18:
+		return get_ticks_sysclal();
 	default:
 		printk(QEMU_SERIAL, "Unimplemented syscall called: %x\n", index);
 		return ENOSYS;
 	}
+}
+
+static uint64_t get_ticks_sysclal(void) {
+	return get_ticks_ms();
+}
+
+static uint64_t close_syscall(uint64_t fd) {
+	process_t *proc = get_current_process();
+	if (!proc) { return EFAULT; }
+	if (fd >= MAX_FDS) { return EBADF; }
+
+	file_t *f = proc->fds[fd];
+	if (!f) { return EBADF; }
+
+	proc->fds[fd] = NULL;
+	file_put(f);
+	return 0;
+}
+
+static uint64_t seek_syscall(uint64_t fd, int64_t off, uint64_t whence, int64_t *out) {
+	process_t *proc = get_current_process();
+	if (!proc) { return EFAULT; }
+
+	uint64_t cr3 = proc->cr3 & VMM_ADDR_MASK_4K;
+	if (!is_user_ptr((uint64_t)out, sizeof(*out)) ||
+	        !user_range_ok(cr3, (uint64_t)out, sizeof(*out))) { return EFAULT; }
+
+	if (fd >= MAX_FDS) { return EBADF; }
+	file_t *f = proc->fds[fd];
+	if (!f || !f->ops) { return EBADF; }
+	if (!f->ops->seek) { return ESPIPE; }
+
+	int64_t r = f->ops->seek(f, off, (int)whence);
+	if (r < 0) { return (uint64_t)(-r); }
+
+	*out = r;
+	return 0;
+}
+
+static uint64_t open_syscall(const char *upath, uint64_t flags, uint64_t *out_fd) {
+	process_t *proc = get_current_process();
+	if (!proc) { return EFAULT; }
+
+	char path[128];
+	uint64_t olen;
+	uint64_t cr3 = proc->cr3 & VMM_ADDR_MASK_4K;
+
+	if (copy_user_str(cr3, upath, path, sizeof(path), &olen) < 0) { return EFAULT; }
+
+	char norm[130];
+	normalize_path(norm, path);
+
+	if (flags & (O_WRONLY | O_RDWR | O_CREAT | O_TRUNC)) { return EROFS; }
+
+	uint8_t *data;
+	int size = initramfs_lookup(norm, &data);
+	if (size <= 0) { return ENOENT; }
+
+	initramfs_file_t *d = kmalloc(sizeof(*d));
+	if (!d) { return ENOMEM; }
+	d->data = data;
+	d->size = (uint64_t)size;
+	d->pos = 0;
+
+	file_t *f =	alloc_file(&initramfs_ops, d);
+	if (!f) {
+		kfree(d);
+		return ENOMEM;
+	}
+	f->flags = flags & O_NONBLOCK;
+
+	for (int fd = 3; fd < MAX_FDS; fd++) {
+		if (!proc->fds[fd]) {
+			proc->fds[fd] = f;
+			*out_fd = fd;
+			return 0;
+		}
+	}
+
+	free_file(f);
+	return EMFILE;
+}
+
+static uint64_t kb_set_raw_syscall(uint64_t raw) {
+	kb_raw_mode = raw != 0;
+	pipe_flush(&kb_pipe);
+	pipe_flush(&kb_pipe_raw);
+	return 0;
 }
 
 static uint64_t fb_info_syscall(fb_info_t *out) {
@@ -278,6 +391,12 @@ static uint64_t exit_syscall(int status) {
 
 	kfree(proc->kernel_stack);
 
+	if (kb_raw_mode) {
+		kb_raw_mode = false;
+		pipe_flush(&kb_pipe);
+		pipe_flush(&kb_pipe_raw);
+	}
+
 	mark_current_proc_as_dead();
 }
 
@@ -343,12 +462,13 @@ static uint64_t read_syscall(uint64_t fd, uint8_t *buf, size_t len, size_t *out)
 		if (n < 0) { return -n; }
 	} else {
 		n = file->ops->read(file, kbuf, chunk);
+		if (n < 0) { return -n; }
 	}
 
 
 	// echo the input
 	// normally this wouldnt belong here, put in a proper tty read function. since we dont have tty support for now and just use pipes i added it here to micic proper behaviour
-	if (fd == 0 && n > 0) {
+	if (fd == 0 && n > 0 && !kb_raw_mode) {
 		printk_raw(QEMU_SERIAL | FB, kbuf, n);
 	}
 

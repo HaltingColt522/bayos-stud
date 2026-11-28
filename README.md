@@ -1,6 +1,10 @@
 # BayOS
 ---
 
+## DOOM
+in order to get doom to work, you need to add your own doom.wad (e.g the doom 
+shareware wad) in init/assets/ !
+
 ## astyle
 <details>
 <summary>We use a custom astyle to format our code:</summary>

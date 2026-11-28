@@ -1,7 +1,11 @@
 #include <keyboard.h>
 #include <stdbool.h>
 #include <io.h>
-#include <printk.h>
+
+volatile bool kb_raw_mode = false;
+
+pipe_t kb_pipe_raw;
+static uint8_t kb_raw_buf[0x100];
 
 static uint8_t kb_buff[0x100];
 pipe_t kb_pipe;
@@ -143,6 +147,7 @@ void keyboard_init(void) {
 	 * IRQ will never appear */
 	while (inb(0x64) & 1ULL) { inb(0x60); }
 	pipe_create(&kb_pipe, kb_buff, 256);
+	pipe_create(&kb_pipe_raw, kb_raw_buf, 256);
 	idt_set_descriptor(0x21, (uintptr_t)&keyboard_int_handler, 0x8E, 0);
 	outb(0x21, inb(0x21) & ~(1ULL << 1ULL));
 }
@@ -181,6 +186,10 @@ void keyboard_irq(void) {
 	uint8_t sc = inb(0x60);
 	/* 0xFA = ACK doesn't need to be handled */
 	if (sc == 0xFA) { return; }
+
+	/* inputs for raw mode should be untouched */
+	if (kb_raw_mode) { pipe_try_write(&kb_pipe_raw, sc); }
+
 	/* 0xE0: next byte is an extended key */
 	if (sc == 0xE0) { extended = true; return; }
 	bool keyUp = sc & 0x80;
@@ -217,7 +226,7 @@ void keyboard_irq(void) {
 	bool was_ext = extended;
 	key = lookup(key, keyUp, was_ext);
 
-	if (key != 0) { pipe_try_write(&kb_pipe, key); }
+	if (key != 0 && !kb_raw_mode) { pipe_try_write(&kb_pipe, key); }
 	extended = false;
 	return;
 }

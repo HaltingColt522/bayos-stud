@@ -153,6 +153,7 @@ packages:
       - args: ['ninja', 'install']
         environ:
           DESTDIR: '@SYSROOT_DIR@'
+      - args: ['cp', '@THIS_SOURCE_DIR@/assets/doom1.wad', '@SYSROOT_DIR@/doom1.wad']
 tasks:
   - name: initramfs
     args: ['mkdir', '-p', '@BUILD_ROOT@/iso/boot']
