@@ -5,7 +5,7 @@
 
 #include "doomgeneric.h"
 #include "doomkeys.h"
-#include "../framebuffer.h"   /* fb_info_t; falls dort schon die externs stehen, unten löschen */
+#include "../framebuffer.h"
 
 extern int fb_info(fb_info_t *i);
 extern int fb_blit(uint32_t *out, uint64_t x, uint64_t y, uint64_t w, uint64_t h);
@@ -75,21 +75,20 @@ void DG_SetWindowTitle(const char *title) {
 	(void)title;
 }
 
-/* Scancode Set 1 (physische Tastenposition, US-Layout) -> Doom-Key */
 static const unsigned char sc_map[0x3A] = {
 	[0x01] = KEY_ESCAPE,
 	[0x02] = '1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '-', '=',
 	[0x0E] = KEY_BACKSPACE, KEY_TAB,
 	[0x10] = 'q', 'w', 'e', 'r', 't', 'y', 'u', 'i', 'o', 'p', '[', ']',
 	[0x1C] = KEY_ENTER,
-	[0x1D] = KEY_FIRE,                /* Strg = Feuer */
+	[0x1D] = KEY_FIRE,
 	[0x1E] = 'a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l', ';', '\'', '`',
-	[0x2A] = KEY_RSHIFT,              /* Shift = Rennen */
+	[0x2A] = KEY_RSHIFT,
 	[0x2B] = '\\',
 	[0x2C] = 'z', 'x', 'c', 'v', 'b', 'n', 'm', ',', '.', '/',
 	[0x36] = KEY_RSHIFT,
-	[0x38] = KEY_LALT,                /* Alt = Strafe */
-	[0x39] = KEY_USE,                 /* Leertaste = Benutzen */
+	[0x38] = KEY_LALT,
+	[0x39] = KEY_USE,
 };
 
 static unsigned char translate(uint8_t code, int ext) {

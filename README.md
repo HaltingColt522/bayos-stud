@@ -3,7 +3,7 @@
 
 ## DOOM
 in order to get doom to work, you need to add your own doom.wad (e.g the doom 
-shareware wad) in init/assets/ !
+shareware wad) in init/assets/doom1.wad !
 
 ## astyle
 <details>
