@@ -46,7 +46,7 @@ static void wrap(void) {
 		while (*p && !is_space(*p)) { p++; }
 		int wl = (int)(p - w);
 
-		while (wl > WRAP) {              /* zu langes Wort hart trennen */
+		while (wl > WRAP) {
 			if (len) { push(cur, len); len = 0; }
 			push(w, WRAP);
 			w += WRAP;
